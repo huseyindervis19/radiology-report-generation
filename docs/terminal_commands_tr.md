@@ -7,7 +7,7 @@ Bu komutlar macOS Terminal uygulamasında çalıştırılmalıdır.
 Her yeni Terminal penceresinde:
 
 ```bash
-PROJECT_ROOT="$HOME/YL/RAMT Medical Report Generation"
+PROJECT_ROOT="$HOME/Projects/ramt-medical-report-generation"
 cd "$PROJECT_ROOT"
 source .venv/bin/activate
 ```
@@ -286,3 +286,187 @@ python -u scripts/train_ramt.py \
 ```
 
 Bu ayar labeled/unlabeled oranını değiştirir; batch 4 çalışıyorsa kullanmayın.
+
+---
+
+## 13. MIMIC-CXR Karşılaştırmalı Ablasyon ve Model Deneyleri (Tüm Case'ler)
+
+Bu bölüm, makaledeki **Tablo 1 (SOTA Karşılaştırması)** ve **Ablasyon Analizi** için geliştirilen 5 farklı model varyasyonunun eşit epoch sayısı (`EPOCHS=4`) ile eğitilmesi ve test edilmesi için hazırlanmıştır.
+
+### Ön Hazırlık: Ortak Değişkenleri Tanımlama
+
+> **CANLI İZLEME VE LOG KAYDI NOTU:**
+> Aşağıdaki tüm komutlar **ön planda (foreground)** çalışır. Python'ın `-u` (*unbuffered*) parametresi ve `2>&1 | tee logs/...` borusu sayesinde:
+> 1. Her eğitim adımı, loss değeri ve çıktılar **anlık olarak terminal ekranınızda canlı akar**, böylece eğitimi adım adım canlı izleyebilirsiniz.
+> 2. Aynı zamanda ekranda gördüğünüz her satır eşzamanlı olarak `logs/` klasöründeki dosyaya harfi harfine kaydedilir.
+> 3. İleride veya başka bir terminalden izlemek isterseniz `tail -f logs/train_ablation_base.log` ile de takip edebilirsiniz.
+
+Terminalde önce epoch ve yol değişkenlerini belirleyin:
+
+```bash
+EPOCHS=4
+SPLITS_DIR="data/splits_mimic_frontal"
+mkdir -p logs checkpoints outputs/v2
+```
+
+---
+
+### CASE 1: BASE Model (Sadece Temel Görme-Dil Modeli)
+* **Özellik:** Bilgi Grafı (GHFE) **YOK**, Yarı-Denetimli Öğretmen (RAMT) **YOK**.
+* **Amaç:** Saf denetimli modelin tek başına ne kadar başarım gösterdiğini (çıplak taban çizgisini) ölçmek.
+
+```bash
+caffeinate -i .venv/bin/python -u vlm_pipeline/train_blip_ramt.py \
+  --epochs $EPOCHS \
+  --batch_size 4 \
+  --grad_accum 4 \
+  --lr 5e-5 \
+  --consistency_weight 0.0 \
+  --mlc_weight 0.0 \
+  --splits_dir $SPLITS_DIR \
+  --output_dir checkpoints/ablation_base_model \
+  2>&1 | tee logs/train_ablation_base.log
+```
+
+---
+
+### CASE 2: BASE + GHFE (Temel Model + 14-Patoloji Bilgi Grafı)
+* **Özellik:** Bilgi Grafı (ViT-GHFE) **AKTİF**, Yarı-Denetimli Öğretmen (RAMT) **YOK** (`--consistency_weight 0.0`).
+* **Amaç:** Sadece 14-hastalık medikal bilgi grafı eklemenin modele tek başına sağladığı kazancı ölçmek.
+
+```bash
+caffeinate -i .venv/bin/python -u vlm_pipeline/train_blip_ramt.py \
+  --epochs $EPOCHS \
+  --batch_size 4 \
+  --grad_accum 4 \
+  --lr 5e-5 \
+  --use_ghfe \
+  --consistency_weight 0.0 \
+  --mlc_weight 0.5 \
+  --splits_dir $SPLITS_DIR \
+  --output_dir checkpoints/ablation_base_ghfe \
+  2>&1 | tee logs/train_ablation_base_ghfe.log
+```
+
+---
+
+### CASE 3: RAMT w/o GHFE (Yarı-Denetimli Öğretmen-Öğrenci, Grafsız)
+* **Özellik:** Yarı-Denetimli Mean-Teacher **AKTİF** (%30 etiketli + %70 etiketsiz veri, EMA `alpha=0.999`, `--consistency_weight 1.0`), Bilgi Grafı (GHFE) **YOK**.
+* **Amaç:** Etiketsiz verilerden tutarlılık kaybı ile öğrenmenin tek başına sağladığı faydayı kanıtlamak.
+
+```bash
+caffeinate -i .venv/bin/python -u vlm_pipeline/train_blip_ramt.py \
+  --epochs $EPOCHS \
+  --batch_size 4 \
+  --grad_accum 4 \
+  --lr 5e-5 \
+  --unlabeled_fraction 0.70 \
+  --consistency_weight 1.0 \
+  --mlc_weight 0.0 \
+  --splits_dir $SPLITS_DIR \
+  --output_dir checkpoints/ablation_ramt_wo_ghfe \
+  2>&1 | tee logs/train_ablation_ramt_wo_ghfe.log
+```
+
+---
+
+### CASE 4: BLIP-RAMT + ViT-GHFE (Faz-1: Tam Yarı-Denetimli + Bilgi Grafı)
+* **Özellik:** Hem Yarı-Denetimli Mean-Teacher hem de 14-Düğümlü Bilgi Grafı (ViT-GHFE) **AKTİF**!
+* **Amaç:** İki yöntemin sinerjisini ölçmek (Mevcut Faz-1 modelimiz).
+
+```bash
+caffeinate -i .venv/bin/python -u vlm_pipeline/train_blip_ramt.py \
+  --epochs $EPOCHS \
+  --batch_size 4 \
+  --grad_accum 4 \
+  --lr 5e-5 \
+  --use_ghfe \
+  --unlabeled_fraction 0.70 \
+  --consistency_weight 1.0 \
+  --mlc_weight 0.5 \
+  --splits_dir $SPLITS_DIR \
+  --output_dir checkpoints/blip_ramt_mimic_frontal_semisup \
+  2>&1 | tee logs/train_phase1_ramt_ghfe.log
+```
+
+---
+
+### CASE 5: BLIP-RAMT + ViT-GHFE + SCST (Faz-2: CIDEr-D Pekiştirmeli Dizi Öğrenimi)
+* **Özellik:** Case 4 checkpoint'i üzerine doğrudan **CIDEr-D + BLEU-4 + 14-Hastalık Klinik F1** bileşik ödülüyle pekiştirmeli dizi optimizasyonu (Nihai Modelimiz).
+* **Amaç:** Maruziyet sapmasını ve şablon çöküşünü kırarak rekor Klinik F1 (%52.39) ve Recall (%69.54) elde etmek.
+
+```bash
+caffeinate -i .venv/bin/python -u vlm_pipeline/train_frontal_scst_blip_ramt.py \
+  --epochs $EPOCHS \
+  --batch_size 4 \
+  --grad_accum 4 \
+  --lr 1e-5 \
+  --init_checkpoint checkpoints/blip_ramt_mimic_frontal_semisup/best_teacher \
+  --splits_dir $SPLITS_DIR \
+  --output_dir checkpoints/blip_ramt_mimic_frontal_scst \
+  2>&1 | tee logs/train_phase2_scst.log
+```
+
+---
+
+### 14. Tüm Case'leri Sırayla Otomatik Çalıştırma (Ekranda Canlı İzleme)
+
+Tüm modelleri sırayla arka arkaya çalıştırmak ve her modelin adımlarını ekranda canlı canlı izlerken aynı zamanda log dosyalarına yazdırmak için:
+
+```bash
+caffeinate -i bash scripts/run_all_ablation_experiments.sh 4
+```
+
+> **Nasıl Çalışır?**  
+> Bu komut arka planda gizlenmez; doğrudan terminalinizde çalışır ve ekrandan satır satır akar. Aynı zamanda 1. model bitince otomatik 2.'ye geçer ve her modelin logu `logs/train_...log` dosyasına anında yazılır. `caffeinate -i` ise işlem sürerken bilgisayarınızın uykuya dalmasını engeller.
+
+---
+
+### 15. Eğitilen Modelleri Test Etme ve Karşılaştırma Raporu Çıkarma
+
+Tüm test kümesi (**1.000 vakanın tamamı**) üzerinde tam akademik değerlendirme yapmak için `--num_samples` parametresini kaldırabilir veya `--num_samples -1` verebilirsiniz:
+
+> **Not:** 1.000 vakanın tamamını değerlendirmek Apple Silicon üzerinde yaklaşık 8-10 dakika sürer. Mac'inizin uykuya geçmemesi için başına `caffeinate -i` eklenmiştir.
+
+```bash
+# CASE 1 Tam Test (1.000 Vaka):
+caffeinate -i .venv/bin/python scripts/benchmark_frontal_semisup_metrics.py \
+  --model_path checkpoints/ablation_base_model/best_teacher \
+  --test_csv data/splits_mimic_frontal/test.csv \
+  --num_samples -1 \
+  --output_md outputs/v2/BENCHMARK_CASE1_BASE.md
+
+# CASE 2 Tam Test (1.000 Vaka):
+caffeinate -i .venv/bin/python scripts/benchmark_frontal_semisup_metrics.py \
+  --model_path checkpoints/ablation_base_ghfe/best_teacher \
+  --test_csv data/splits_mimic_frontal/test.csv \
+  --num_samples -1 \
+  --output_md outputs/v2/BENCHMARK_CASE2_GHFE.md
+
+# CASE 3 Tam Test (1.000 Vaka):
+caffeinate -i .venv/bin/python scripts/benchmark_frontal_semisup_metrics.py \
+  --model_path checkpoints/ablation_ramt_wo_ghfe/best_teacher \
+  --test_csv data/splits_mimic_frontal/test.csv \
+  --num_samples -1 \
+  --output_md outputs/v2/BENCHMARK_CASE3_RAMT_WO_GHFE.md
+
+# CASE 4 Tam Test (1.000 Vaka):
+caffeinate -i .venv/bin/python scripts/benchmark_frontal_semisup_metrics.py \
+  --model_path checkpoints/blip_ramt_mimic_frontal_semisup/best_teacher \
+  --test_csv data/splits_mimic_frontal/test.csv \
+  --num_samples -1 \
+  --output_md outputs/v2/BENCHMARK_CASE4_PHASE1.md
+
+# CASE 5 (Nihai SCST) Tam Test (1.000 Vaka):
+caffeinate -i .venv/bin/python scripts/benchmark_frontal_semisup_metrics.py \
+  --model_path checkpoints/blip_ramt_mimic_frontal_scst/best_teacher \
+  --test_csv data/splits_mimic_frontal/test.csv \
+  --num_samples -1 \
+  --output_md outputs/v2/BENCHMARK_CASE5_SCST.md
+```
+
+*(İpucu: Hızlıca 1-2 dakikada ön kontrol yapmak isterseniz sonuna `--num_samples 100` ekleyebilirsiniz).*
+  --test_csv data/splits_mimic_frontal/test.csv \
+  --num_samples 100 \
+  --output_md outputs/v2/BENCHMARK_CASE5_SCST.md
+```

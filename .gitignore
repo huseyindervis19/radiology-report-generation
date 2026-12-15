@@ -1,45 +1,53 @@
+# Operating System & IDE
 .DS_Store
+Thumbs.db
+*.code-workspace
+.vscode/
+.idea/
+
+# Python, Virtual Environments & Caches
 __pycache__/
 *.py[cod]
 *.egg-info/
-
 .venv/
 venv/
 env/
-
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .cache/
 tmp/
+scratch/
 
-data/raw/images/*
-!data/raw/images/.gitkeep
-data/raw/reports/*
-!data/raw/reports/.gitkeep
-data/raw/archives/*
-!data/raw/archives/.gitkeep
-data/raw/mimic-cxr*
-data/processed/*
-!data/processed/.gitkeep
-data/splits/*
-!data/splits/.gitkeep
-data/mimic_cxr/
-checkpoints/*
-!checkpoints/.gitkeep
-outputs/generated_reports/*
-!outputs/generated_reports/.gitkeep
-outputs/metrics/*
-!outputs/metrics/.gitkeep
-outputs/visualizations/*
-!outputs/visualizations/.gitkeep
-runs/
-logs/
+# Secrets & Environment Variables
+.env
+.env.*
 
+# Datasets (PhysioNet MIMIC-CXR DUA & IU X-Ray — NEVER commit patient data/reports)
+data/*
+!data/README.md
+
+# Model Checkpoints & Binary Weights
+checkpoints/
+checkpoints_*/
 *.pt
 *.pth
 *.ckpt
+*.safetensors
+*.bin
+*.h5
+*.onnx
+
+# Training Logs, Outputs, Evaluation Artifacts & Local Drafts
+logs/
+logs_*/
+runs/
+outputs/
+report/
 *.log
 *.docx
 ~$*
-Semi-Supervised_Medical_Report_Generation_via_Graph-Guided_Hybrid_Feature_Consistency.pdf
+*.pdf
+*.zip
+*.tar.gz
+*.tgz
