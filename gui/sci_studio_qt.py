@@ -180,6 +180,8 @@ class SCIStudioWindow(
         self.process.setWorkingDirectory(str(BASE_DIR))
         env = QtCore.QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
+        env.insert("PYTHONUTF8", "1")
+        env.insert("PYTHONIOENCODING", "utf-8")
         env.insert("MPLCONFIGDIR", os.path.join(tempfile.gettempdir(), "matplotlib_cache"))
         for k, v in (task.get("extra_env") or {}).items():
             env.insert(str(k), str(v))

@@ -3,6 +3,8 @@ setlocal
 cd /d "%~dp0"
 
 set "PYTHONUNBUFFERED=1"
+set "PYTHONUTF8=1"
+set "PYTHONIOENCODING=utf-8"
 
 if exist ".venv\Scripts\activate.bat" (
     call ".venv\Scripts\activate.bat"
