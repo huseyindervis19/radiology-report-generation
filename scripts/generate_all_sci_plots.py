@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import textwrap
 
@@ -120,10 +121,10 @@ def _metric(ev: Optional[dict[str, Any]], mode: str, key: str) -> Optional[float
 # ---------------------------------------------------------------------------------------------
 # 1. Training convergence
 # ---------------------------------------------------------------------------------------------
-def plot_training_convergence(ckpt_dir: Path, out_dir: Path, primary: str):
+def plot_training_convergence(ckpt_dir: Path, out_dir: Path, primary: str, filename: str = "01_training_convergence.png"):
     hist = ckpt_dir / primary / "history.csv"
     if not hist.exists():
-        print(f"[SKIP] 01_training_convergence.png (missing {hist})")
+        print(f"[SKIP] {filename} (missing {hist})")
         return
     df = pd.read_csv(hist)
     fig, axes = plt.subplots(1, 3, figsize=(16.5, 4.8), dpi=300)
@@ -149,7 +150,7 @@ def plot_training_convergence(ckpt_dir: Path, out_dir: Path, primary: str):
     axes[2].set_xlabel("Epoch"); axes[2].set_ylabel("Skor (%)"); axes[2].legend(fontsize=8.5); axes[2].grid(alpha=0.25)
 
     plt.tight_layout()
-    p = out_dir / "01_training_convergence.png"
+    p = out_dir / filename
     fig.savefig(p, dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     print("[✓]", p)
@@ -288,15 +289,15 @@ def plot_kg_ablation(evals: dict[str, dict[str, Any]], out_dir: Path):
 # ---------------------------------------------------------------------------------------------
 # 5. Generation modes & clinical error rates
 # ---------------------------------------------------------------------------------------------
-def plot_modes_and_errors(evals: dict[str, dict[str, Any]], out_dir: Path, primary: str):
+def plot_modes_and_errors(evals: dict[str, dict[str, Any]], out_dir: Path, primary: str, filename: str = "05_generation_modes_and_errors.png"):
     ev = evals.get(primary)
     if not ev:
-        print("[SKIP] 05_generation_modes_and_errors.png")
+        print(f"[SKIP] {filename}")
         return
     modes = [(m, lbl) for m, lbl in [("template_only", "Şablon Baseline"), ("neural", "Doğrudan BLIP"), ("neural_postproc", "Nöral + Anatomik\nDüzenleme")]
              if m in ev.get("modes", {})]
     if len(modes) < 2:
-        print("[SKIP] 05_generation_modes_and_errors.png (<2 modes)")
+        print(f"[SKIP] {filename} (<2 modes)")
         return
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16.0, 5.8), dpi=300)
@@ -336,7 +337,7 @@ def plot_modes_and_errors(evals: dict[str, dict[str, Any]], out_dir: Path, prima
     ax2.legend(fontsize=8.5, loc="upper right"); ax2.grid(axis="y", alpha=0.25)
 
     plt.tight_layout()
-    p = out_dir / "05_generation_modes_and_errors.png"
+    p = out_dir / filename
     fig.savefig(p, dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     print("[✓]", p)
@@ -345,11 +346,11 @@ def plot_modes_and_errors(evals: dict[str, dict[str, Any]], out_dir: Path, prima
 # ---------------------------------------------------------------------------------------------
 # 6. 14-class multi-label classification
 # ---------------------------------------------------------------------------------------------
-def plot_multilabel_classification(exp_dir: Path, evals: dict[str, dict[str, Any]], out_dir: Path, primary: str):
+def plot_multilabel_classification(exp_dir: Path, evals: dict[str, dict[str, Any]], out_dir: Path, primary: str, filename: str = "06_multilabel_classification_sci.png"):
     npz_p = exp_dir / f"{primary}_mlc_probs.npz"
     ev = evals.get(primary)
     if not npz_p.exists() or not ev or not ev.get("multilabel_classification"):
-        print("[SKIP] 06_multilabel_classification_sci.png")
+        print(f"[SKIP] {filename}")
         return
     d = np.load(npz_p, allow_pickle=True)
     y, probs = d["y_test"], d["p_test"]
@@ -362,7 +363,7 @@ def plot_multilabel_classification(exp_dir: Path, evals: dict[str, dict[str, Any
     colors = {c: cmap(i / 14) for i, c in enumerate(classes)}
     valid_classes = [c for c in classes if pc[c]["auroc"] is not None]
     if not valid_classes:
-        print("[SKIP] 06_multilabel_classification_sci.png (no valid ROC classes)")
+        print(f"[SKIP] {filename} (no valid ROC classes)")
         return
 
     fig = plt.figure(figsize=(17.5, 14.0), dpi=300)
@@ -425,7 +426,7 @@ def plot_multilabel_classification(exp_dir: Path, evals: dict[str, dict[str, Any
     ax.set_title("(d) Uzun-Kuyruk Analizi (Destek vs. AUROC)", fontweight="bold")
     ax.set_xlabel("Test Pozitif Desteği (log)"); ax.set_ylabel("AUROC"); ax.grid(alpha=0.25, which="both")
 
-    p_out = out_dir / "06_multilabel_classification_sci.png"
+    p_out = out_dir / filename
     fig.savefig(p_out, dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     print("[✓]", p_out)
@@ -510,10 +511,10 @@ def plot_kg_structure(splits_dir: Path, out_dir: Path):
 # ---------------------------------------------------------------------------------------------
 # 8. Qualitative cases
 # ---------------------------------------------------------------------------------------------
-def plot_qualitative_cases(exp_dir: Path, out_dir: Path, primary: str):
+def plot_qualitative_cases(exp_dir: Path, out_dir: Path, primary: str, filename: str = "08_qualitative_cases_sci.png"):
     jsonl_p = exp_dir / f"{primary}_samples.jsonl"
     if not jsonl_p.exists():
-        print("[SKIP] 08_qualitative_cases_sci.png")
+        print(f"[SKIP] {filename}")
         return
     rows = [json.loads(line) for line in jsonl_p.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not rows:
@@ -566,10 +567,55 @@ def plot_qualitative_cases(exp_dir: Path, out_dir: Path, primary: str):
             ax.set_title(ttl, fontsize=10.5, fontweight="bold")
 
     plt.tight_layout(rect=[0, 0, 1, 0.96])
-    p = out_dir / "08_qualitative_cases_sci.png"
+    p = out_dir / filename
     fig.savefig(p, dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     print("[✓]", p)
+
+
+def export_per_experiment_bundle(
+    exp_name: str,
+    exp_dir: Path,
+    ckpt_dir: Path,
+    evals: Optional[dict[str, dict[str, Any]]] = None,
+) -> Path:
+    """
+    Exports a self-contained folder `exp_dir/per_experiment/<exp_name>/` containing
+    that experiment's own training curve, 6-panel eval dashboard, mode/error chart,
+    14-class ROC/PR chart (if GHFE), qualitative cases, markdown summary, and JSON metrics.
+    """
+    if evals is None:
+        evals = _load_evals(exp_dir)
+    per_dir = exp_dir / "per_experiment" / exp_name
+    per_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Per-experiment training convergence curve
+    plot_training_convergence(ckpt_dir, per_dir, exp_name, filename="01_training_convergence.png")
+
+    # 2. Copy 6-panel eval dashboard if already generated
+    dash_png = exp_dir / "eval_dashboards" / f"{exp_name}_eval_dashboard.png"
+    if dash_png.exists():
+        shutil.copy2(dash_png, per_dir / "02_eval_dashboard.png")
+
+    # 3. Modes & clinical error rates for this experiment
+    plot_modes_and_errors(evals, per_dir, exp_name, filename="03_modes_and_errors.png")
+
+    # 4. 14-class multi-label classification plots (GHFE models)
+    plot_multilabel_classification(exp_dir, evals, per_dir, exp_name, filename="04_multilabel_classification.png")
+
+    # 5. Qualitative test cases for this experiment
+    plot_qualitative_cases(exp_dir, per_dir, exp_name, filename="05_qualitative_cases.png")
+
+    # 6. Copy markdown summary & JSON metrics
+    dash_md = exp_dir / "eval_dashboards" / f"{exp_name}_eval_summary.md"
+    if dash_md.exists():
+        shutil.copy2(dash_md, per_dir / "summary.md")
+    eval_json = exp_dir / f"{exp_name}_eval.json"
+    if eval_json.exists():
+        shutil.copy2(eval_json, per_dir / "metrics.json")
+
+    print(f"[✓] Per-experiment bundle ready -> {per_dir}", flush=True)
+    return per_dir
 
 
 def main():
@@ -599,7 +645,21 @@ def main():
     plot_multilabel_classification(exp_dir, evals, out_dir, primary)
     plot_kg_structure(splits_dir, out_dir)
     plot_qualitative_cases(exp_dir, out_dir, primary)
+
+    # Export dedicated per-experiment folders for EVERY completed/trained experiment
+    exp_names = set(evals.keys())
+    if ckpt_dir.exists():
+        for d in ckpt_dir.iterdir():
+            if d.is_dir() and (d / "history.csv").exists():
+                exp_names.add(d.name)
+    for en in sorted(exp_names):
+        try:
+            export_per_experiment_bundle(en, exp_dir, ckpt_dir, evals=evals)
+        except Exception as exc:
+            print(f"[!] Per-experiment export warning ({en}): {exc}", flush=True)
+
     print(f"[✓] Plot generation complete -> {out_dir}")
+    print(f"[✓] Per-experiment folders ready ({len(exp_names)} experiments) -> {exp_dir / 'per_experiment'}")
 
 
 if __name__ == "__main__":

@@ -111,11 +111,22 @@ class ResultsTabMixin:
         self.lbl_plots_hdr.setText("Görsel Galerisi:")
         md_path = out_root / "SCI_ALL_TABLES.md"
 
-        # Populate left-pane Markdown report selector (combined SCI tables + per-model eval summaries)
+        # Populate left-pane Markdown report selector (combined SCI tables + per-experiment summaries)
         prev_rep = self.cmb_report_src.currentData() if self.cmb_report_src.count() else None
+        prev_rep_path = prev_rep.get("path") if isinstance(prev_rep, dict) else prev_rep
         self.cmb_report_src.blockSignals(True)
         self.cmb_report_src.clear()
-        self.cmb_report_src.addItem("Birleşik Makale Tabloları (SCI_ALL_TABLES.md)", str(md_path))
+        self.cmb_report_src.addItem("Birleşik Makale Tabloları (SCI_ALL_TABLES.md)", {"path": str(md_path), "exp_name": None})
+
+        seen_exps: set[str] = set()
+        per_exp_root = out_root / "per_experiment"
+        if per_exp_root.exists():
+            for exp_d in sorted([d for d in per_exp_root.iterdir() if d.is_dir()]):
+                smd = exp_d / "summary.md"
+                if smd.exists():
+                    self.cmb_report_src.addItem(f"Deney Özeti: {exp_d.name}", {"path": str(smd), "exp_name": exp_d.name})
+                    seen_exps.add(exp_d.name)
+
         for dash_root, prefix in [
             (out_root / "eval_dashboards", "Eval Özeti"),
             (BASE_DIR / "outputs" / "custom_evals" / "eval_dashboards", "Özel Eval Özeti"),
@@ -125,57 +136,71 @@ class ResultsTabMixin:
                     if dash_root == BASE_DIR / "outputs" / "custom_evals" / "eval_dashboards" and dash_root.resolve() == (out_root / "eval_dashboards").resolve():
                         continue
                     lbl = smd.stem.replace("_eval_summary", "")
-                    self.cmb_report_src.addItem(f"{prefix}: {lbl}", str(smd))
-        if prev_rep:
-            idx_r = self.cmb_report_src.findData(prev_rep)
-            if idx_r >= 0:
-                self.cmb_report_src.setCurrentIndex(idx_r)
+                    if prefix == "Eval Özeti" and lbl in seen_exps:
+                        continue
+                    self.cmb_report_src.addItem(f"{prefix}: {lbl}", {"path": str(smd), "exp_name": lbl})
+        if prev_rep_path:
+            for i in range(self.cmb_report_src.count()):
+                d = self.cmb_report_src.itemData(i)
+                if isinstance(d, dict) and d.get("path") == prev_rep_path:
+                    self.cmb_report_src.setCurrentIndex(i)
+                    break
         self.cmb_report_src.blockSignals(False)
         self._on_report_src_changed()
 
-        prev_dir = self.cmb_gallery_src.currentData() if self.cmb_gallery_src.count() else None
+        prev_gal = self.cmb_gallery_src.currentData() if self.cmb_gallery_src.count() else None
+        prev_gal_path = prev_gal.get("path") if isinstance(prev_gal, dict) else prev_gal
         self.cmb_gallery_src.blockSignals(True)
         self.cmb_gallery_src.clear()
-        self.cmb_gallery_src.addItem(f"Özet 8 Makale Grafiği ({plots_dir.name}/)", str(plots_dir))
+        self.cmb_gallery_src.addItem(f"Özet 8 Makale Grafiği ({plots_dir.name}/)", {"path": str(plots_dir), "exp_name": None})
+
+        if per_exp_root.exists():
+            for exp_d in sorted([d for d in per_exp_root.iterdir() if d.is_dir()]):
+                cnt_p = sum(1 for _ in exp_d.glob("*.png"))
+                self.cmb_gallery_src.addItem(f"📁 Deney: {exp_d.name} ({cnt_p} PNG)", {"path": str(exp_d), "exp_name": exp_d.name})
 
         dash_dir = out_root / "eval_dashboards"
         if dash_dir.exists():
             cnt_d = sum(1 for _ in dash_dir.glob("*.png"))
-            self.cmb_gallery_src.addItem(f"Eval Panelleri (eval_dashboards/ · {cnt_d} PNG)", str(dash_dir))
+            self.cmb_gallery_src.addItem(f"Eval Panelleri (eval_dashboards/ · {cnt_d} PNG)", {"path": str(dash_dir), "exp_name": None})
 
         custom_dash = BASE_DIR / "outputs" / "custom_evals" / "eval_dashboards"
         if custom_dash.exists() and custom_dash.resolve() != dash_dir.resolve():
             cnt_cd = sum(1 for _ in custom_dash.glob("*.png"))
-            self.cmb_gallery_src.addItem(f"Özel Eval Panelleri (custom_evals · {cnt_cd} PNG)", str(custom_dash))
+            self.cmb_gallery_src.addItem(f"Özel Eval Panelleri (custom_evals · {cnt_cd} PNG)", {"path": str(custom_dash), "exp_name": None})
 
         cc_root = out_root / "case_cards"
         if cc_root.exists():
             for exp_d in sorted([d for d in cc_root.iterdir() if d.is_dir()]):
                 cnt = sum(1 for _ in exp_d.glob("*.png"))
-                self.cmb_gallery_src.addItem(f"Vaka Kartları: {exp_d.name} ({cnt} PNG)", str(exp_d))
+                self.cmb_gallery_src.addItem(f"Vaka Kartları: {exp_d.name} ({cnt} PNG)", {"path": str(exp_d), "exp_name": exp_d.name})
 
         live_cc = out_root / "live_case_cards"
         if live_cc.exists():
             cnt_l = sum(1 for _ in live_cc.glob("*.png"))
-            self.cmb_gallery_src.addItem(f"Canlı Kaydedilen Kartlar ({cnt_l} PNG)", str(live_cc))
+            self.cmb_gallery_src.addItem(f"Canlı Kaydedilen Kartlar ({cnt_l} PNG)", {"path": str(live_cc), "exp_name": None})
 
         custom_cc_root = BASE_DIR / "outputs" / "custom_evals" / "case_cards"
         if custom_cc_root.exists() and custom_cc_root.resolve() != cc_root.resolve():
             for exp_d in sorted([d for d in custom_cc_root.iterdir() if d.is_dir()]):
                 cnt_c = sum(1 for _ in exp_d.glob("*.png"))
-                self.cmb_gallery_src.addItem(f"Özel Eval Kartları: {exp_d.name} ({cnt_c} PNG)", str(exp_d))
+                self.cmb_gallery_src.addItem(f"Özel Eval Kartları: {exp_d.name} ({cnt_c} PNG)", {"path": str(exp_d), "exp_name": exp_d.name})
 
-        if prev_dir:
-            idx = self.cmb_gallery_src.findData(prev_dir)
-            if idx >= 0:
-                self.cmb_gallery_src.setCurrentIndex(idx)
+        if prev_gal_path:
+            for i in range(self.cmb_gallery_src.count()):
+                d = self.cmb_gallery_src.itemData(i)
+                if isinstance(d, dict) and d.get("path") == prev_gal_path:
+                    self.cmb_gallery_src.setCurrentIndex(i)
+                    break
         self.cmb_gallery_src.blockSignals(False)
         self._on_gallery_src_changed()
 
     def _on_report_src_changed(self):
-        rep_str = self.cmb_report_src.currentData()
-        if not rep_str:
+        rep_data = self.cmb_report_src.currentData()
+        if not rep_data:
             return
+        rep_str = rep_data.get("path") if isinstance(rep_data, dict) else rep_data
+        exp_name = rep_data.get("exp_name") if isinstance(rep_data, dict) else None
         rep_p = Path(rep_str)
         if rep_p.exists():
             self.txt_tables.setMarkdown(rep_p.read_text(encoding="utf-8"))
@@ -184,12 +209,25 @@ class ResultsTabMixin:
                 f"### Henüz derlenmiş rapor yok\n\nBeklenen dosya: `{rep_p}`\n\n"
                 "Deneyler tamamlandığında veya **Tabloları Derle** butonuna bastığınızda tüm tablolar burada görünür."
             )
+        if exp_name and not getattr(self, "_syncing_results_view", False):
+            self._syncing_results_view = True
+            try:
+                for i in range(self.cmb_gallery_src.count()):
+                    gd = self.cmb_gallery_src.itemData(i)
+                    if isinstance(gd, dict) and gd.get("exp_name") == exp_name and "per_experiment" in str(gd.get("path", "")):
+                        if self.cmb_gallery_src.currentIndex() != i:
+                            self.cmb_gallery_src.setCurrentIndex(i)
+                        break
+            finally:
+                self._syncing_results_view = False
 
     def _on_gallery_src_changed(self):
         self.list_plots.clear()
-        src_str = self.cmb_gallery_src.currentData()
-        if not src_str:
+        src_data = self.cmb_gallery_src.currentData()
+        if not src_data:
             return
+        src_str = src_data.get("path") if isinstance(src_data, dict) else src_data
+        exp_name = src_data.get("exp_name") if isinstance(src_data, dict) else None
         src_dir = Path(src_str)
         if src_dir.exists():
             pngs = sorted(src_dir.glob("*.png"))
@@ -206,6 +244,18 @@ class ResultsTabMixin:
             self.lbl_plot_preview.setPixmap(QtGui.QPixmap())
             self.lbl_plot_preview.setText(f"Grafik klasörü henüz oluşturulmadı:\n{src_dir}")
 
+        if exp_name and not getattr(self, "_syncing_results_view", False):
+            self._syncing_results_view = True
+            try:
+                for i in range(self.cmb_report_src.count()):
+                    rd = self.cmb_report_src.itemData(i)
+                    if isinstance(rd, dict) and rd.get("exp_name") == exp_name:
+                        if self.cmb_report_src.currentIndex() != i:
+                            self.cmb_report_src.setCurrentIndex(i)
+                        break
+            finally:
+                self._syncing_results_view = False
+
     def _set_crisp_pixmap(self, label, pix, target_size=None):
         set_crisp_pixmap(label, pix, target_size=target_size)
 
@@ -216,11 +266,17 @@ class ResultsTabMixin:
         set_crisp_pixmap(self.lbl_plot_preview, QtGui.QPixmap(p))
         p_obj = Path(p)
         if p_obj.name.endswith("_eval_dashboard.png"):
-            sib_md = p_obj.with_name(p_obj.name.replace("_eval_dashboard.png", "_eval_summary.md"))
-            if sib_md.exists():
-                idx = self.cmb_report_src.findData(str(sib_md))
-                if idx >= 0:
-                    self.cmb_report_src.setCurrentIndex(idx)
+            exp_lbl = p_obj.name.replace("_eval_dashboard.png", "")
+            for i in range(self.cmb_report_src.count()):
+                rd = self.cmb_report_src.itemData(i)
+                if isinstance(rd, dict) and rd.get("exp_name") == exp_lbl:
+                    if not getattr(self, "_syncing_results_view", False):
+                        self._syncing_results_view = True
+                        try:
+                            self.cmb_report_src.setCurrentIndex(i)
+                        finally:
+                            self._syncing_results_view = False
+                    break
 
     def _open_outputs_dir(self):
         _, out_root = self._io_roots()

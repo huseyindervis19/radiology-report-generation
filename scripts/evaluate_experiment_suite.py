@@ -589,6 +589,13 @@ def main():
 
     eval_path = out_dir / f"{args.exp_name}_eval.json"
     eval_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        from scripts.generate_all_sci_plots import export_per_experiment_bundle
+        ckpt_resolved = Path(args.checkpoint).resolve()
+        ckpt_root = ckpt_resolved.parent.parent if ckpt_resolved.name in ("best_teacher", "best_student") else (BASE_DIR / "checkpoints_sci")
+        export_per_experiment_bundle(args.exp_name, out_dir, ckpt_root, evals={args.exp_name: payload})
+    except Exception as exc:
+        print(f"[!] Per-experiment bundle warning: {exc}", flush=True)
     print(f"[✓] Saved {eval_path}")
     print(f"    -> neural          : B1={modes['neural']['corpus_bleu']['bleu_1']} B4={modes['neural']['corpus_bleu']['bleu_4']} "
           f"RL={modes['neural']['macro_rouge']['rouge_l']} CF1={modes['neural']['clinical_efficacy']['micro_f1']}")
