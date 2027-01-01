@@ -313,7 +313,7 @@ def evaluate_validation_nlg(
     scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=True)
     smoother = SmoothingFunction().method1
 
-    rl_scores, b4_scores, cf1_scores = [], [], []
+    rl_scores, b4_scores, cf1_scores, preds_seen = [], [], [], []
     for idx in chosen:
         row = val_dataset.df.iloc[idx]
         img_path = resolve_image_path(row["image_path"], BASE_DIR)
@@ -339,6 +339,7 @@ def evaluate_validation_nlg(
             early_stopping=True,
         )
         pred = clean_generated_report(processor.decode(gen_ids[0], skip_special_tokens=True))
+        preds_seen.append(pred.lower().strip())
         gt = clean_generated_report(val_dataset.reports[idx])
 
         ref_tok = gt.lower().split()
@@ -353,10 +354,12 @@ def evaluate_validation_nlg(
 
         rl_scores.append(rl); b4_scores.append(b4); cf1_scores.append(cf1)
 
+    val_unique_ratio = len(set(preds_seen)) / max(1, len(preds_seen))
     return {
         "val_rouge_l": float(np.mean(rl_scores)) if rl_scores else 0.0,
         "val_bleu_4": float(np.mean(b4_scores)) if b4_scores else 0.0,
         "val_clinical_f1": float(np.mean(cf1_scores)) if cf1_scores else 0.0,
+        "val_unique_ratio": float(val_unique_ratio),
     }
 
 
@@ -571,7 +574,7 @@ def train_blip_ramt(args):
                     disease_labels=batch["disease_labels"].to(device, non_blocking=pin_mem),
                     token_weights=batch["token_weights"].to(device, non_blocking=pin_mem),
                     prompt_input_ids=batch["prompt_input_ids"].to(device, non_blocking=pin_mem),
-                    enable_unlabeled_generation=(epoch >= 2 or bool(args.init_checkpoint)),
+                    enable_unlabeled_generation=(epoch >= 3 or bool(args.init_checkpoint)),
                 )
                 loss = loss_dict["loss"] / args.grad_accum
 
@@ -671,7 +674,7 @@ def train_blip_ramt(args):
         print(
             f"---> Epoch {epoch} Complete | Train Loss: {avg_train_loss:.4f} | Val Loss: {avg_val_loss:.4f} | "
             f"Val ROUGE-L: {100*val_nlg['val_rouge_l']:.2f}% | Val BLEU-4: {100*val_nlg['val_bleu_4']:.2f}% | "
-            f"Val Clinical-F1: {100*val_nlg['val_clinical_f1']:.2f}%",
+            f"Val Clinical-F1: {100*val_nlg['val_clinical_f1']:.2f}% | Uniq: {100*val_nlg['val_unique_ratio']:.0f}%",
             flush=True,
         )
 
@@ -686,11 +689,14 @@ def train_blip_ramt(args):
             "val_rouge_l": round(val_nlg["val_rouge_l"] * 100, 2),
             "val_bleu_4": round(val_nlg["val_bleu_4"] * 100, 2),
             "val_clinical_f1": round(val_nlg["val_clinical_f1"] * 100, 2),
+            "val_unique_ratio": round(val_nlg["val_unique_ratio"] * 100, 1),
             "lr": f"{scheduler.get_last_lr()[0]:.2e}",
         })
         pd.DataFrame(history_records).to_csv(history_file, index=False)
 
         effective_composite = val_composite if avg_val_loss < 2.2 else (val_composite * 0.25)
+        if val_nlg["val_unique_ratio"] < 0.25:
+            effective_composite *= 0.1
         if effective_composite > best_val_composite or avg_val_loss < (best_val_loss - 0.15) or epoch == 1:
             best_val_composite = max(best_val_composite, effective_composite)
             best_val_loss = min(best_val_loss, avg_val_loss)
@@ -717,15 +723,15 @@ if __name__ == "__main__":
     parser.add_argument("--output_dir", type=str, default=str(BASE_DIR / "checkpoints_sci" / "pilot"))
     parser.add_argument("--splits_dir", type=str, default=str(BASE_DIR / "data" / "splits_mimic_sci"))
     parser.add_argument("--prompt_prefix", type=str, default="chest x-ray report:")
-    parser.add_argument("--epochs", type=int, default=6)
+    parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--grad_accum", type=int, default=2)
     parser.add_argument("--lr", type=float, default=3e-5)
-    parser.add_argument("--ema_alpha", type=float, default=0.995)
+    parser.add_argument("--ema_alpha", type=float, default=0.99)
     parser.add_argument("--consistency_weight", type=float, default=1.0)
     parser.add_argument("--beta_feature", type=float, default=0.2)
     parser.add_argument("--mlc_weight", type=float, default=0.35)
-    parser.add_argument("--rampup_epochs", type=float, default=2.0)
+    parser.add_argument("--rampup_epochs", type=float, default=3.0)
     parser.add_argument("--temperature", type=float, default=2.0)
     parser.add_argument("--unfreeze_vision_layers", type=int, default=4)
 
@@ -745,7 +751,7 @@ if __name__ == "__main__":
     parser.add_argument("--labeled_fraction", type=float, default=None, help="Labeled ratio in (0,1]; overrides unlabeled_fraction")
     parser.add_argument("--unlabeled_fraction", type=float, default=0.75)
     parser.add_argument("--supervised_only", action="store_true", default=False, help="Train ONLY on labeled subset without unlabeled data")
-    parser.add_argument("--pseudo_label_weight", type=float, default=0.35)
+    parser.add_argument("--pseudo_label_weight", type=float, default=0.0)
 
     parser.add_argument("--clean_frontal_text", action="store_true", default=True)
     parser.add_argument("--no_clean_frontal_text", dest="clean_frontal_text", action="store_false")

@@ -81,8 +81,9 @@ class BLIPMeanTeacher(nn.Module):
     def __init__(
         self,
         model_name_or_path: str = "Salesforce/blip-image-captioning-base",
-        ema_alpha: float = 0.995,
+        ema_alpha: float = 0.99,
         temperature: float = 2.0,
+        report_cons_scale: float = 0.15,
         freeze_vision: bool = False,
         unfreeze_vision_layers: int = 4,
         use_ghfe: bool = False,
@@ -98,6 +99,7 @@ class BLIPMeanTeacher(nn.Module):
         super().__init__()
         self.ema_alpha = ema_alpha
         self.temperature = temperature
+        self.report_cons_scale = float(report_cons_scale)
         self.use_ghfe = use_ghfe
         self.beta_feature = beta_feature
         self.mlc_weight = mlc_weight
@@ -253,14 +255,17 @@ class BLIPMeanTeacher(nn.Module):
         teacher_logits: torch.Tensor,
         labels: torch.Tensor,
     ) -> torch.Tensor:
-        """RAMT Report Consistency (L_R): Temperature-scaled KL divergence over valid tokens."""
+        """RAMT Report Consistency (L_R): Shifted, temperature-scaled KL divergence over valid target tokens."""
         T = self.temperature
-        mask = (labels != -100).unsqueeze(-1)
-        student_log_probs = F.log_softmax(student_logits / T, dim=-1)
-        teacher_probs = F.softmax(teacher_logits.detach() / T, dim=-1)
+        shift_s = student_logits[:, :-1, :].contiguous()
+        shift_t = teacher_logits[:, :-1, :].detach().contiguous()
+        shift_labels = labels[:, 1:].contiguous()
+        mask = (shift_labels != -100).unsqueeze(-1)
+        student_log_probs = F.log_softmax(shift_s / T, dim=-1)
+        teacher_probs = F.softmax(shift_t / T, dim=-1)
         kl = F.kl_div(student_log_probs, teacher_probs, reduction="none")
         masked_kl = (kl * mask).sum() / mask.sum().clamp(min=1)
-        return masked_kl * (T * T)
+        return masked_kl * (T * T) * self.report_cons_scale
 
     def forward_train(
         self,
@@ -270,7 +275,7 @@ class BLIPMeanTeacher(nn.Module):
         labels: torch.Tensor,
         is_labeled: Optional[torch.Tensor] = None,
         consistency_weight: float = 1.0,
-        pseudo_label_weight: float = 0.35,
+        pseudo_label_weight: float = 0.0,
         beta_feature: Optional[float] = None,
         disease_labels: Optional[torch.Tensor] = None,
         token_weights: Optional[torch.Tensor] = None,
@@ -414,7 +419,7 @@ class BLIPMeanTeacher(nn.Module):
         pseudo_loss = torch.tensor(0.0, device=device)
         report_cons_unlabeled = torch.tensor(0.0, device=device)
 
-        if unlabeled_mask.any() and enable_unlabeled_generation and consistency_weight > 0.15:
+        if unlabeled_mask.any() and enable_unlabeled_generation and consistency_weight > 0.25:
             s_tok_unlab = student_tokens[unlabeled_mask]
             t_tok_unlab = teacher_tokens[unlabeled_mask]
             n_unlab = s_tok_unlab.size(0)
@@ -447,12 +452,16 @@ class BLIPMeanTeacher(nn.Module):
                 pseudo_labels[:, :prompt_len] = -100
                 pseudo_labels[pseudo_labels == pad_id] = -100
                 dec_attn_unlab = (pseudo_generated_ids != pad_id).long()
-                mean_uniq = sum(
-                    len(set(seq[prompt_len:].tolist()) - {pad_id, self.teacher.config.text_config.sep_token_id})
+                sep_id = self.teacher.config.text_config.sep_token_id
+                cleaned_seqs = [
+                    tuple(t for t in seq[prompt_len:].tolist() if t not in (pad_id, sep_id))
                     for seq in pseudo_generated_ids
-                ) / max(1, n_unlab)
+                ]
+                mean_uniq = sum(len(set(seq)) for seq in cleaned_seqs) / max(1, n_unlab)
+                distinct_reports = len(set(cleaned_seqs))
+                min_distinct = 1 if n_unlab < 2 else max(2, int(math.ceil(0.40 * n_unlab)))
 
-            if mean_uniq >= 8.0 and (pseudo_labels != -100).any():
+            if mean_uniq >= 8.0 and distinct_reports >= min_distinct and (pseudo_labels != -100).any():
                 with torch.no_grad():
                     unlabeled_teacher_out = self.teacher.text_decoder(
                         input_ids=pseudo_generated_ids,
@@ -468,10 +477,11 @@ class BLIPMeanTeacher(nn.Module):
                     attention_mask=dec_attn_unlab,
                     encoder_hidden_states=s_tok_unlab,
                     encoder_attention_mask=enc_attn_unlab,
-                    labels=pseudo_labels,
+                    labels=pseudo_labels if pseudo_label_weight > 0.0 else None,
                     return_dict=True
                 )
-                pseudo_loss = unlabeled_student_out.loss
+                if pseudo_label_weight > 0.0 and unlabeled_student_out.loss is not None:
+                    pseudo_loss = unlabeled_student_out.loss
                 report_cons_unlabeled = self._compute_kl_consistency(
                     unlabeled_student_out.logits, unlabeled_teacher_out.logits, pseudo_labels
                 )
