@@ -65,35 +65,35 @@ SCI_EXPERIMENTS: list[ExperimentSpec] = [
     ),
     ExperimentSpec(
         "abl5_full_pathloss", "Ablasyon", "BLIP + RAMT + ViT-GHFE [Hibrit] + Patoloji Kaybı (Ana Model)",
-        "Hibrit Graf", "Yarı-Denetimli", "%25", "2.0x",
-        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Yarı-Denetimli", "%25", "1.5x",
+        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
 
     # --- Madde 3: Etiketli Veri Oranları (%10, %25, %50, %100) ---
     ExperimentSpec(
         "frac10_sup", "Etiket Oranı", "BLIP + ViT-GHFE [Hibrit] + Patoloji Kaybı (Yalnız Denetimli)",
-        "Hibrit Graf", "Tam Denetimli", "%10", "2.0x",
-        ("--supervised_only", "--labeled_fraction", "0.10", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Tam Denetimli", "%10", "1.5x",
+        ("--supervised_only", "--labeled_fraction", "0.10", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "frac10_semi", "Etiket Oranı", "BLIP + RAMT + ViT-GHFE [Hibrit] + Patoloji Kaybı (Yarı-Denetimli)",
-        "Hibrit Graf", "Yarı-Denetimli", "%10", "2.0x",
-        ("--labeled_fraction", "0.10", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Yarı-Denetimli", "%10", "1.5x",
+        ("--labeled_fraction", "0.10", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "frac25_sup", "Etiket Oranı", "BLIP + ViT-GHFE [Hibrit] + Patoloji Kaybı (Yalnız Denetimli)",
-        "Hibrit Graf", "Tam Denetimli", "%25", "2.0x",
-        ("--supervised_only", "--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Tam Denetimli", "%25", "1.5x",
+        ("--supervised_only", "--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "frac50_sup", "Etiket Oranı", "BLIP + ViT-GHFE [Hibrit] + Patoloji Kaybı (Yalnız Denetimli)",
-        "Hibrit Graf", "Tam Denetimli", "%50", "2.0x",
-        ("--supervised_only", "--labeled_fraction", "0.50", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Tam Denetimli", "%50", "1.5x",
+        ("--supervised_only", "--labeled_fraction", "0.50", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "frac50_semi", "Etiket Oranı", "BLIP + RAMT + ViT-GHFE [Hibrit] + Patoloji Kaybı (Yarı-Denetimli)",
-        "Hibrit Graf", "Yarı-Denetimli", "%50", "2.0x",
-        ("--labeled_fraction", "0.50", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Yarı-Denetimli", "%50", "1.5x",
+        ("--labeled_fraction", "0.50", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "full100_blip_base", "Etiket Oranı", "BLIP (Temel — Grafsız, Tam Denetimli Üst Sınır)",
@@ -102,30 +102,30 @@ SCI_EXPERIMENTS: list[ExperimentSpec] = [
     ),
     ExperimentSpec(
         "frac100_sup", "Etiket Oranı", "BLIP + ViT-GHFE [Hibrit] + Patoloji Kaybı (Tam Denetimli)",
-        "Hibrit Graf", "Tam Denetimli", "%100", "2.0x",
-        ("--supervised_only", "--labeled_fraction", "1.00", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Tam Denetimli", "%100", "1.5x",
+        ("--supervised_only", "--labeled_fraction", "1.00", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "0.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "frac100_semi", "Etiket Oranı", "BLIP + RAMT + ViT-GHFE [Hibrit] + Patoloji Kaybı (Mean-Teacher)",
-        "Hibrit Graf", "Mean-Teacher", "%100", "2.0x",
-        ("--labeled_fraction", "1.00", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Hibrit Graf", "Mean-Teacher", "%100", "1.5x",
+        ("--labeled_fraction", "1.00", "--use_ghfe", "--graph_mode", "hybrid", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
 
     # --- Madde 8: Bilgi Grafı Ablasyonu (%25 Etiketli) ---
     ExperimentSpec(
         "kg_none", "Bilgi Grafı", "BLIP + RAMT + ViT-GHFE [KG Yok / Semantik] + Patoloji Kaybı",
-        "Graf Yok (none)", "Yarı-Denetimli", "%25", "2.0x",
-        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "none", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Graf Yok (none)", "Yarı-Denetimli", "%25", "1.5x",
+        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "none", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "kg_prior", "Bilgi Grafı", "BLIP + RAMT + ViT-GHFE [Klinik Öncül] + Patoloji Kaybı",
-        "Öncül (prior)", "Yarı-Denetimli", "%25", "2.0x",
-        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "prior", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Öncül (prior)", "Yarı-Denetimli", "%25", "1.5x",
+        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "prior", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
     ExperimentSpec(
         "kg_empirical", "Bilgi Grafı", "BLIP + RAMT + ViT-GHFE [Empirik Graf] + Patoloji Kaybı",
-        "Empirik (empirical)", "Yarı-Denetimli", "%25", "2.0x",
-        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "empirical", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "2.0"),
+        "Empirik (empirical)", "Yarı-Denetimli", "%25", "1.5x",
+        ("--labeled_fraction", "0.25", "--use_ghfe", "--graph_mode", "empirical", "--consistency_weight", "1.0", "--mlc_weight", "0.35", "--pathology_token_boost", "1.5"),
     ),
 ]
 

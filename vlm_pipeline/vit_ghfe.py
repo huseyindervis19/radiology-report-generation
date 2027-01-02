@@ -276,6 +276,9 @@ class ViTGHFE(nn.Module):
         if adjacency.shape[0] != num_nodes or adjacency.shape[1] != num_nodes:
             adjacency = prior_adj
 
+        # Save raw adjacency for visualization cards reflecting active graph_mode
+        self.register_buffer("raw_adjacency", adjacency.float().clone())
+
         # Symmetric degree normalization: D^-1/2 A D^-1/2
         deg = adjacency.sum(dim=-1).clamp(min=1e-5)
         deg_inv_sqrt = torch.pow(deg, -0.5)
@@ -300,6 +303,12 @@ class ViTGHFE(nn.Module):
             nn.Dropout(dropout),
             nn.Linear(hidden_dim, num_nodes)
         )
+        self.graph_node_head = nn.Sequential(
+            nn.LayerNorm(hidden_dim),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, 1),
+        )
+        self.graph_cls_scale = nn.Parameter(torch.tensor(0.35))
         self.disease_embeddings = nn.Parameter(torch.randn(num_nodes, hidden_dim) * 0.02)
         self.sem_q = nn.Linear(visual_dim, hidden_dim)
         self.sem_k = nn.Linear(hidden_dim, hidden_dim)
@@ -320,12 +329,14 @@ class ViTGHFE(nn.Module):
                 nn.Linear(hidden_dim, visual_dim),
                 nn.LayerNorm(visual_dim),
             )
+            self.concept_scale = nn.Parameter(torch.tensor(0.15))
         else:
             self.concept_to_visual = None
+            self.concept_scale = None
 
-        # Small non-zero weight initialization (std=0.005) so gradients flow immediately
+        # Small non-zero weight initialization (std=0.01) so gradients flow immediately
         # into GCN and Semantic branches at step 1 without shocking pre-trained ViT tokens.
-        nn.init.normal_(self.out_projection.weight, mean=0.0, std=0.005)
+        nn.init.normal_(self.out_projection.weight, mean=0.0, std=0.01)
         nn.init.zeros_(self.out_projection.bias)
 
     def forward(
@@ -374,7 +385,12 @@ class ViTGHFE(nn.Module):
         # ---------------------------------------------
         # Branch 2: Continuous Semantic Prior (All 14 Diseases)
         # ---------------------------------------------
-        disease_logits = self.classifier(pooled_visual)   # [B, 14]
+        visual_logits = self.classifier(pooled_visual)    # [B, 14]
+        if h2 is not None:
+            graph_logits = self.graph_node_head(h2).squeeze(-1)  # [B, 14]
+            disease_logits = visual_logits + self.graph_cls_scale * graph_logits
+        else:
+            disease_logits = visual_logits
         disease_probs = torch.sigmoid(disease_logits).unsqueeze(-1)  # [B, 14, 1]
 
         # Continuous soft scaling weighted by predicted disease probabilities
@@ -398,7 +414,7 @@ class ViTGHFE(nn.Module):
         fused = visual_tokens + delta
         if self.append_concept_tokens and self.concept_to_visual is not None:
             concept_hidden = (h2 + sem_nodes) if h2 is not None else sem_nodes
-            concept_tokens = self.concept_to_visual(concept_hidden)  # [B, 14, D]
+            concept_tokens = self.concept_scale * self.concept_to_visual(concept_hidden)  # [B, 14, D]
             fused = torch.cat([fused, concept_tokens], dim=1)        # [B, N + 14, D]
 
         spatial_attn = attn_g if attn_g is not None else attn_s

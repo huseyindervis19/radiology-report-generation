@@ -437,7 +437,7 @@ def main():
     ap.add_argument("--max_samples", type=int, default=-1)
     ap.add_argument("--num_beams", type=int, default=4)
     ap.add_argument("--max_length", type=int, default=130)
-    ap.add_argument("--min_length", type=int, default=20)
+    ap.add_argument("--min_length", type=int, default=28)
     ap.add_argument("--no_case_cards", action="store_true", help="Disable per-image Knowledge Graph activation PNG cards")
     ap.add_argument("--case_cards_dpi", type=int, default=150, help="DPI for per-image KG activation PNGs")
     ap.add_argument("--max_case_cards", type=int, default=-1, help="Cap number of per-image KG cards (-1 = all test images)")
@@ -497,6 +497,9 @@ def main():
                 num_beams=args.num_beams,
                 max_length=args.max_length,
                 min_length=args.min_length,
+                repetition_penalty=1.12,
+                no_repeat_ngram_size=4,
+                length_penalty=1.25,
                 thresholds=val_thresholds,
                 return_attention=need_card,
             )

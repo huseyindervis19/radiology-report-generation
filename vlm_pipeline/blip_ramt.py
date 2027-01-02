@@ -84,6 +84,7 @@ class BLIPMeanTeacher(nn.Module):
         ema_alpha: float = 0.99,
         temperature: float = 2.0,
         report_cons_scale: float = 0.15,
+        label_smoothing: float = 0.05,
         freeze_vision: bool = False,
         unfreeze_vision_layers: int = 4,
         use_ghfe: bool = False,
@@ -100,6 +101,7 @@ class BLIPMeanTeacher(nn.Module):
         self.ema_alpha = ema_alpha
         self.temperature = temperature
         self.report_cons_scale = float(report_cons_scale)
+        self.label_smoothing = float(label_smoothing)
         self.use_ghfe = use_ghfe
         self.beta_feature = beta_feature
         self.mlc_weight = mlc_weight
@@ -240,7 +242,8 @@ class BLIPMeanTeacher(nn.Module):
             shift_logits.view(-1, vocab_size),
             shift_labels.view(-1),
             ignore_index=-100,
-            reduction="none"
+            reduction="none",
+            label_smoothing=self.label_smoothing,
         ).view(shift_labels.shape)
 
         valid_mask = (shift_labels != -100).float()
@@ -328,7 +331,7 @@ class BLIPMeanTeacher(nn.Module):
             if need_teacher and teacher_disease_logits is not None:
                 s_prob = torch.sigmoid(student_disease_logits)
                 t_prob = torch.sigmoid(teacher_disease_logits.detach())
-                mlc_loss = mlc_loss + 0.5 * F.mse_loss(s_prob, t_prob)
+                mlc_loss = mlc_loss + 0.5 * min(1.0, float(consistency_weight)) * F.mse_loss(s_prob, t_prob)
 
         # Mode A: Fully Labeled Batch
         if is_labeled is None or is_labeled.all():
@@ -440,11 +443,11 @@ class BLIPMeanTeacher(nn.Module):
                     encoder_attention_mask=enc_attn_unlab,
                     eos_token_id=self.teacher.config.text_config.sep_token_id,
                     pad_token_id=pad_id,
-                    max_length=min(90, input_ids.shape[1]),
-                    min_length=18,
+                    max_length=min(96, input_ids.shape[1]),
+                    min_length=25,
                     num_beams=1,
                     do_sample=False,
-                    repetition_penalty=1.15,
+                    repetition_penalty=1.12,
                     no_repeat_ngram_size=4,
                 )
                 prompt_len = gen_prompt.size(1)

@@ -150,35 +150,35 @@ run_exp() {
 
 if [ "$SMOKE_TEST" -eq 1 ]; then
     run_exp "abl1_blip_base" --supervised_only --labeled_fraction 0.25 --consistency_weight 0.0 --mlc_weight 0.0 --pathology_token_boost 1.0
-    run_exp "abl5_full_pathloss" --labeled_fraction 0.25 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "kg_none" --labeled_fraction 0.25 --use_ghfe --graph_mode none --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "kg_prior" --labeled_fraction 0.25 --use_ghfe --graph_mode prior --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "kg_empirical" --labeled_fraction 0.25 --use_ghfe --graph_mode empirical --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
+    run_exp "abl5_full_pathloss" --labeled_fraction 0.25 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "kg_none" --labeled_fraction 0.25 --use_ghfe --graph_mode none --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "kg_prior" --labeled_fraction 0.25 --use_ghfe --graph_mode prior --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "kg_empirical" --labeled_fraction 0.25 --use_ghfe --graph_mode empirical --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
 elif [ "$ONLY_PILOT" -eq 1 ]; then
-    run_exp "abl5_full_pathloss" --labeled_fraction 0.25 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
+    run_exp "abl5_full_pathloss" --labeled_fraction 0.25 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
 else
     # --- Madde 2 & 7: Expanded 6-Row Ablation (25% labeled - RAMT protocol) ---
     run_exp "abl1_blip_base"      --supervised_only --labeled_fraction 0.25 --consistency_weight 0.0 --mlc_weight 0.0  --pathology_token_boost 1.0
     run_exp "abl2_blip_ramt"      --labeled_fraction 0.25                   --consistency_weight 1.0 --mlc_weight 0.0  --pathology_token_boost 1.0
     run_exp "abl3_blip_ghfe"      --supervised_only --labeled_fraction 0.25 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 1.0
     run_exp "abl4_blip_ramt_ghfe" --labeled_fraction 0.25                   --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.0
-    run_exp "abl5_full_pathloss"  --labeled_fraction 0.25                   --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
+    run_exp "abl5_full_pathloss"  --labeled_fraction 0.25                   --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
 
     # --- Madde 3: Label Fraction Sweep (10%, 25%, 50%, 100%) ---
     # Note: abl5_full_pathloss above already serves as the 25% Semi-Supervised run (no duplicate training needed).
-    run_exp "frac10_sup"        --supervised_only --labeled_fraction 0.10 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "frac10_semi"                         --labeled_fraction 0.10 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "frac25_sup"        --supervised_only --labeled_fraction 0.25 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "frac50_sup"        --supervised_only --labeled_fraction 0.50 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "frac50_semi"                         --labeled_fraction 0.50 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
+    run_exp "frac10_sup"        --supervised_only --labeled_fraction 0.10 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "frac10_semi"                         --labeled_fraction 0.10 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "frac25_sup"        --supervised_only --labeled_fraction 0.25 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "frac50_sup"        --supervised_only --labeled_fraction 0.50 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "frac50_semi"                         --labeled_fraction 0.50 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
     run_exp "full100_blip_base" --supervised_only --labeled_fraction 1.00                            --consistency_weight 0.0 --mlc_weight 0.0  --pathology_token_boost 1.0
-    run_exp "frac100_sup"       --supervised_only --labeled_fraction 1.00 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "frac100_semi"                        --labeled_fraction 1.00 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
+    run_exp "frac100_sup"       --supervised_only --labeled_fraction 1.00 --use_ghfe --graph_mode hybrid --consistency_weight 0.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "frac100_semi"                        --labeled_fraction 1.00 --use_ghfe --graph_mode hybrid --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
 
     # --- Madde 8: Knowledge Graph Ablation (25% labeled - RAMT protocol) ---
-    run_exp "kg_none"      --labeled_fraction 0.25 --use_ghfe --graph_mode none      --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "kg_prior"     --labeled_fraction 0.25 --use_ghfe --graph_mode prior     --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
-    run_exp "kg_empirical" --labeled_fraction 0.25 --use_ghfe --graph_mode empirical --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 2.0
+    run_exp "kg_none"      --labeled_fraction 0.25 --use_ghfe --graph_mode none      --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "kg_prior"     --labeled_fraction 0.25 --use_ghfe --graph_mode prior     --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
+    run_exp "kg_empirical" --labeled_fraction 0.25 --use_ghfe --graph_mode empirical --consistency_weight 1.0 --mlc_weight 0.35 --pathology_token_boost 1.5
 fi
 
 echo ""

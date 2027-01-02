@@ -11,6 +11,7 @@ import argparse
 from contextlib import nullcontext
 import functools
 import json
+import math
 import os
 import random
 import re
@@ -42,6 +43,7 @@ from vlm_pipeline.blip_ramt import BLIPMeanTeacher, gaussian_rampup  # noqa: E40
 from vlm_pipeline.report_generator import resolve_image_path  # noqa: E402
 from vlm_pipeline.vit_ghfe import (  # noqa: E402
     DEFAULT_DISEASE_NODES,
+    NEGATION_PREFIX_REGEX,
     extract_clinical_disease_names,
     extract_clinical_disease_vector,
 )
@@ -57,7 +59,7 @@ CLINICAL_PATHOLOGY_KEYWORDS = [
     "emphysematous", "blunting", "congestion", "infiltrate", "infiltrates",
     "scarring", "fibrosis", "thickening", "sternotomy", "cabg", "clips",
     "catheter", "tracheostomy", "tortuous", "atherosclerotic", "bibasilar",
-    "interstitial", "alveolar", "hemidiaphragm", "hernia", "hypoinflated", "low",
+    "interstitial", "alveolar", "hemidiaphragm", "hernia", "hypoinflated",
 ]
 
 
@@ -69,14 +71,48 @@ def set_seed(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
-def build_pathology_token_set(tokenizer) -> set[int]:
-    token_ids: set[int] = set()
+def build_pathology_keyword_token_map(tokenizer) -> dict[str, list[int]]:
+    keyword_map: dict[str, list[int]] = {}
     special = set(getattr(tokenizer, "all_special_ids", []))
     for word in CLINICAL_PATHOLOGY_KEYWORDS:
-        for tid in tokenizer.encode(word, add_special_tokens=False):
-            if tid not in special:
-                token_ids.add(int(tid))
+        ids = [int(tid) for tid in tokenizer.encode(word, add_special_tokens=False) if tid not in special]
+        if ids:
+            keyword_map[word.lower()] = ids
+    return keyword_map
+
+
+def build_pathology_token_set(tokenizer) -> set[int]:
+    token_ids: set[int] = set()
+    for ids in build_pathology_keyword_token_map(tokenizer).values():
+        token_ids.update(ids)
     return token_ids
+
+
+def extract_positive_pathology_token_ids(
+    report_text: str,
+    tokenizer,
+    keyword_token_map: dict[str, list[int]],
+) -> set[int]:
+    """
+    Returns subword token IDs only for pathology keywords that appear in
+    non-negated clauses (avoids boosting 'no pleural effusion' / 'no pneumothorax').
+    """
+    if not report_text or not str(report_text).strip():
+        return set()
+    positive_ids: set[int] = set()
+    text = str(report_text).lower()
+    clauses = re.split(r"[.;!?]+|\bbut\b|\bhowever\b", text)
+    for clause in clauses:
+        clause = clause.strip()
+        if not clause:
+            continue
+        for kw, tids in keyword_token_map.items():
+            for match in re.finditer(rf"\b{re.escape(kw)}\b", clause):
+                prefix = clause[max(0, match.start() - 65):match.start()]
+                if not NEGATION_PREFIX_REGEX.search(prefix):
+                    positive_ids.update(tids)
+                    break
+    return positive_ids
 
 
 def compute_clinical_entity_f1(pred_text: str, ref_text: str) -> float:
@@ -197,7 +233,7 @@ class DualViewIUXRayDataset(Dataset):
         ratio[0] = min(float(ratio[0]), 2.5)
         return torch.tensor(ratio, dtype=torch.float32)
 
-    def get_sample_weights(self, pathology_multiplier: float = 3.0):
+    def get_sample_weights(self, pathology_multiplier: float = 1.8):
         weights = []
         for idx in range(len(self.df)):
             if not self.is_labeled[idx]:
@@ -243,6 +279,7 @@ def collate_dual_views(
     pathology_token_ids: set[int] = None,
     pathology_token_boost: float = 1.0,
     prompt_prefix_len: int = 1,
+    pathology_keyword_map: dict[str, list[int]] = None,
 ):
     teacher_images, student_images, texts, raw_reports, is_labeled_list, disease_vecs = zip(*batch)
     teacher_inputs = processor(images=list(teacher_images), return_tensors="pt")
@@ -272,9 +309,19 @@ def collate_dual_views(
         labels[:, :mask_len] = -100
 
     token_weights = torch.ones_like(labels, dtype=torch.float32)
-    if pathology_token_ids and pathology_token_boost > 1.0:
-        for tid in pathology_token_ids:
-            token_weights[labels == tid] = pathology_token_boost
+    if pathology_token_boost > 1.0:
+        if pathology_keyword_map is not None:
+            for row_idx, (is_lab, raw_rep) in enumerate(zip(is_labeled_list, raw_reports)):
+                if not is_lab:
+                    continue
+                pos_tids = extract_positive_pathology_token_ids(
+                    raw_rep, processor.tokenizer, pathology_keyword_map
+                )
+                for tid in pos_tids:
+                    token_weights[row_idx, labels[row_idx] == tid] = pathology_token_boost
+        elif pathology_token_ids:
+            for tid in pathology_token_ids:
+                token_weights[labels == tid] = pathology_token_boost
 
     return {
         "pixel_values_teacher": teacher_inputs.pixel_values,
@@ -307,8 +354,11 @@ def evaluate_validation_nlg(
 
     path_idx = [i for i, p in enumerate(val_dataset.is_pathological) if p]
     norm_idx = [i for i, p in enumerate(val_dataset.is_pathological) if not p]
-    n_half = max(1, num_eval_samples // 2)
-    chosen = path_idx[:n_half] + norm_idx[:n_half]
+    total_val = max(1, len(path_idx) + len(norm_idx))
+    n_eval = min(num_eval_samples, total_val)
+    n_norm = min(len(norm_idx), max(1, int(round(n_eval * len(norm_idx) / total_val))))
+    n_path = min(len(path_idx), max(1, n_eval - n_norm))
+    chosen = path_idx[:n_path] + norm_idx[:n_norm]
 
     scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=True)
     smoother = SmoothingFunction().method1
@@ -331,11 +381,11 @@ def evaluate_validation_nlg(
             input_ids=input_ids,
             use_teacher=use_teacher,
             num_beams=4,
-            max_length=120,
-            min_length=20,
-            repetition_penalty=1.15,
+            max_length=130,
+            min_length=28,
+            repetition_penalty=1.12,
             no_repeat_ngram_size=4,
-            length_penalty=1.1,
+            length_penalty=1.25,
             early_stopping=True,
         )
         pred = clean_generated_report(processor.decode(gen_ids[0], skip_special_tokens=True))
@@ -412,9 +462,10 @@ def train_blip_ramt(args):
 
     print(f"[*] Initializing BLIP-RAMT Processor & Mean-Teacher from '{args.base_model}'...", flush=True)
     processor = BlipProcessor.from_pretrained(args.base_model)
-    pathology_token_ids = build_pathology_token_set(processor.tokenizer)
+    pathology_keyword_map = build_pathology_keyword_token_map(processor.tokenizer)
+    pathology_token_ids = set().union(*pathology_keyword_map.values()) if pathology_keyword_map else set()
     prompt_prefix_len = 1 + len(processor.tokenizer(args.prompt_prefix.strip(), add_special_tokens=False).input_ids)
-    print(f"[*] Pathology Token Boosting: {len(pathology_token_ids)} tokens ({args.pathology_token_boost}x) | Prompt mask len: {prompt_prefix_len}", flush=True)
+    print(f"[*] Negation-Aware Pathology Token Boosting: {len(pathology_keyword_map)} keywords / {len(pathology_token_ids)} tokens ({args.pathology_token_boost}x) | Prompt mask len: {prompt_prefix_len}", flush=True)
 
     print(f"[*] Loading splits from '{splits_root}' (seed={args.seed})...", flush=True)
     train_dataset = DualViewIUXRayDataset(
@@ -483,6 +534,7 @@ def train_blip_ramt(args):
         pathology_token_ids=pathology_token_ids,
         pathology_token_boost=args.pathology_token_boost,
         prompt_prefix_len=prompt_prefix_len,
+        pathology_keyword_map=pathology_keyword_map,
     )
     val_collate_fn = functools.partial(
         collate_dual_views,
@@ -694,12 +746,14 @@ def train_blip_ramt(args):
         })
         pd.DataFrame(history_records).to_csv(history_file, index=False)
 
-        effective_composite = val_composite if avg_val_loss < 2.2 else (val_composite * 0.25)
+        best_val_loss = min(best_val_loss, avg_val_loss)
+        loss_gap = max(0.0, avg_val_loss - best_val_loss)
+        overfit_factor = math.exp(-1.5 * loss_gap)
+        effective_composite = (val_composite if avg_val_loss < 2.2 else (val_composite * 0.25)) * overfit_factor
         if val_nlg["val_unique_ratio"] < 0.25:
             effective_composite *= 0.1
-        if effective_composite > best_val_composite or avg_val_loss < (best_val_loss - 0.15) or epoch == 1:
-            best_val_composite = max(best_val_composite, effective_composite)
-            best_val_loss = min(best_val_loss, avg_val_loss)
+        if effective_composite > best_val_composite or epoch == 1:
+            best_val_composite = effective_composite
             print("[✓] Saving best checkpoint...", flush=True)
             model.student.save_pretrained(best_student_dir)
             processor.save_pretrained(best_student_dir)
@@ -737,7 +791,7 @@ if __name__ == "__main__":
 
     parser.add_argument("--weighted_sampling", action="store_true", default=True)
     parser.add_argument("--no_weighted_sampling", dest="weighted_sampling", action="store_false")
-    parser.add_argument("--pathology_multiplier", type=float, default=3.0)
+    parser.add_argument("--pathology_multiplier", type=float, default=1.8)
     parser.add_argument("--pathology_token_boost", type=float, default=1.0)
 
     parser.add_argument("--use_ghfe", action="store_true", default=False, help="Enable ViT-GHFE module (default: False)")
@@ -758,7 +812,7 @@ if __name__ == "__main__":
 
     parser.add_argument("--amp", action="store_true", default=False, help="Enable CUDA mixed precision")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--val_eval_samples", type=int, default=40)
+    parser.add_argument("--val_eval_samples", type=int, default=64)
     parser.add_argument("--num_workers", type=int, default=-1)
     parser.add_argument("--max_train_batches", type=int, default=None)
     parser.add_argument("--max_val_batches", type=int, default=None)
